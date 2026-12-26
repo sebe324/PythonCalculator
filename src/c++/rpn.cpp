@@ -1,6 +1,7 @@
 #include "rpn.h"
 
 #include <stack>
+#include <stdexcept>
 #include <algorithm>
 #include <iostream>
 #include <math.h>
@@ -29,7 +30,7 @@ double rpn::calculate(double a, double b, char op) {
 		return b * a;
 		break;
 	case '/':
-		if (b == 0.0) throw std::exception("dont divide by 0!");
+		if (a == 0.0) return 0.0;
 		return b / a;
 		break;
 	case '^':
@@ -38,6 +39,8 @@ double rpn::calculate(double a, double b, char op) {
 	case '@':
 		if (b == 0.0) return 1.0;
 		return pow(a, 1.0 / b);
+	default:
+		return 0.0;
 	}
 }
 
@@ -113,14 +116,14 @@ std::string rpn::convertToRPN(const std::string& str)
 				}
 			}
 		}
-		else if (input.size() > 2 && input[i] == '(' && input[i + 1] == '-') {
+		else if (i + 1 < inputSize && input[i] == '(' && input[i + 1] == '-') {
 			input.insert(i + 1, "0");
 			inputSize++;
 			i++;
 		}
 
 		//error pusta funkcja
-		else if (input.size() > 3 && isLetter(input[i]) && input[i + 1] == '(' && input[i + 2] == ')') {
+		else if (i + 2 < inputSize && isLetter(input[i]) && input[i + 1] == '(' && input[i + 2] == ')') {
 			return "";
 		}
 	}
@@ -188,15 +191,14 @@ std::string rpn::convertToRPN(const std::string& str)
 		*/
 
 		else if (input[i] == ')') {
-			if (s.size() == 0) return "";
-			while (s.top() != "(") {
-				if (isOperator(s.top()[0])) {
-					result.append(s.top());
-					result.append(" ");
-					s.pop();
-				}
+			while (!s.empty() && s.top() != "(") {
+				if (!isOperator(s.top()[0])) return "";
+				result.append(s.top());
+				result.append(" ");
+				s.pop();
 			}
-			if (s.top() == "(") s.pop();
+			if (s.empty()) return "";
+			s.pop();
 			if (s.size() > 0 && isLetter(s.top()[0])) {
 				std::cout << "?";
 				result.append(s.top());
@@ -204,9 +206,11 @@ std::string rpn::convertToRPN(const std::string& str)
 				s.pop();
 			}
 		}
+		else return "";
 	}
 	//Add all of the remaining operators to the result.
 	while (!s.empty()) {
+		if (!isOperator(s.top()[0])) return "";
 		result.append(s.top());
 		result.append(" ");
 		s.pop();
@@ -217,11 +221,10 @@ std::string rpn::convertToRPN(const std::string& str)
 double rpn::calculateRPN(const std::string& str) {
 	std::cout << "Calculating..." << std::endl;
 	std::string input(str);
-	double result = 0.0;
 	std::replace(input.begin(), input.end(), 'x', '*'); //some people may like to use x instead of * to multiply
 	std::replace(input.begin(), input.end(), ':', '/'); //same goes with :
 	unsigned inputSize = input.length();
-	std::stack<std::string> s;
+	std::stack<double> s;
 	std::cout << "test1" << std::endl;
 	if (input == "") return 0.0;
 	for (unsigned i = 0; i < inputSize; i++) {
@@ -237,18 +240,27 @@ double rpn::calculateRPN(const std::string& str) {
 				}
 				else break;
 			}
-			s.push(tmp);
+			// The live preview also sees unfinished decimal literals.
+			try {
+				size_t consumed = 0;
+				double value = std::stod(tmp, &consumed);
+				if (consumed != tmp.size()) return 0.0;
+				s.push(value);
+			}
+			catch (const std::invalid_argument&) { return 0.0; }
+			catch (const std::out_of_range&) { return 0.0; }
 		}
 		//if the symbol is an operator, perform the calculation of two previous numbers.
 		else if (isOperator(input[i])) {
 			std::cout << "test2" << std::endl;
 			if (s.size() < 2) return 0.0;
-			double a = std::stod(s.top());
+			double a = s.top();
 			s.pop();
-			double b = std::stod(s.top());
+			double b = s.top();
 			s.pop();
 
-			s.push(std::to_string(calculate(a, b, input[i])));
+			if (input[i] == '/' && a == 0.0) return 0.0;
+			s.push(calculate(a, b, input[i]));
 		}
 		else if (isLetter(input[i])) {
 			std::string funcName(1, input[i]);
@@ -262,17 +274,15 @@ double rpn::calculateRPN(const std::string& str) {
 				else break;
 			}
 			std::cout << "NAZWA FUNKCJI: " << funcName << "\n";
-			double a = std::stod(s.top());
+			if (s.empty()) return 0.0;
+			double a = s.top();
 			s.pop();
 
-			s.push(std::to_string(calculateFunc(a, funcName)));
+			s.push(calculateFunc(a, funcName));
 
 		}
 		else if (input[i] != ' ') return 0.0;
 
 	}
-	//save the result
-	result = std::stod(s.top());
-	s.pop();
-	return result;
+	return s.size() == 1 ? s.top() : 0.0;
 }
